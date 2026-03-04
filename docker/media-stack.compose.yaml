@@ -1,0 +1,308 @@
+services:
+  gluetun:
+    image: qmcgaw/gluetun:latest
+    container_name: gluetun
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    ports:
+      - 8080:8080
+      - 39952:39952
+      - 39952:39952/udp
+    environment:
+      - VPN_SERVICE_PROVIDER=custom
+      - VPN_TYPE=wireguard
+      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}
+      - WIREGUARD_PUBLIC_KEY=${WIREGUARD_PUBLIC_KEY}
+      - WIREGUARD_PRESHARED_KEY=${WIREGUARD_PRESHARED_KEY}
+      - WIREGUARD_ADDRESSES=${WIREGUARD_ADDRESSES}
+      - VPN_ENDPOINT_IP=${VPN_ENDPOINT_IP}
+      - VPN_ENDPOINT_PORT=${VPN_ENDPOINT_PORT}
+      - FIREWALL_VPN_INPUT_PORTS=39952
+      - FIREWALL_OUTBOUND_SUBNETS=172.16.0.0/12,192.168.0.0/16,100.64.0.0/10
+      - TZ=America/Chicago
+    volumes:
+      - /mnt/storage/gluetun:/gluetun
+    restart: unless-stopped
+    privileged: true
+    networks:
+      - media-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "https://google.com"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s # Gives the VPN time to perform the handshake
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - PUID=0
+      - PGID=0
+      - TZ=America/Chicago
+      - WEBUI_PORT=8080
+    volumes:
+      - /mnt/storage/qbittorrent/config:/config
+      - /mnt/storage/media/downloads:/downloads
+      - /mnt/storage/media/audiobooks:/audiobooks
+      - /mnt/storage/scripts:/scripts
+
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - PUID=0
+      - PGID=0
+      - TZ=America/Chicago
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "44"
+      - "107"
+    volumes:
+      - /mnt/storage/jellyfin/config:/config
+      - /mnt/storage/jellyfin/cache:/cache
+      - /mnt/storage/media:/media
+    ports:
+      - 8096:8096
+    networks:
+      - media-network
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - PUID=0
+      - PGID=0
+      - TZ=America/Chicago
+    volumes:
+      - /mnt/storage/radarr:/config
+      - /mnt/storage/media:/media
+      - /mnt/storage/media/downloads:/downloads
+    ports:
+      - 7878:7878
+    networks:
+      - media-network
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - PUID=0
+      - PGID=0
+      - TZ=America/Chicago
+    volumes:
+      - /mnt/storage/sonarr:/config
+      - /mnt/storage/media:/media
+      - /mnt/storage/media/downloads:/downloads
+    ports:
+      - 8989:8989
+    networks:
+      - media-network
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - PUID=0
+      - PGID=0
+      - TZ=America/Chicago
+      - DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
+      - DOTNET_SYSTEM_NET_HTTP_USESOCKETSHTTPHANDLER=0
+    volumes:
+      - /mnt/storage/prowlarr:/config
+      - /etc/ssl/certs:/etc/ssl/certs:ro
+    ports:
+      - 9696:9696
+    networks:
+      - media-network
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:latest
+    container_name: audiobookshelf
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - TZ=America/Chicago
+    volumes:
+      - /mnt/storage/audiobookshelf/config:/config
+      - /mnt/storage/audiobookshelf/metadata:/metadata
+      - /mnt/storage/media/audiobooks:/audiobooks
+    ports:
+      - 13378:80
+    networks:
+      - media-network
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+
+  bazarr:
+    image: lscr.io/linuxserver/bazarr:latest
+    container_name: bazarr
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - PUID=0
+      - PGID=0
+      - TZ=America/Chicago
+    volumes:
+      - /mnt/storage/bazarr:/config
+      - /mnt/storage/media:/media
+    ports:
+      - 6767:6767
+    networks:
+      - media-network
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    privileged: true
+    environment:
+      - LOG_LEVEL=info
+      - TZ=America/Chicago
+      - CAPTCHA_SOLVER=none
+      - BROWSER_TIMEOUT=60000
+    ports:
+      - 8191:8191
+    networks:
+      - media-network
+    restart: unless-stopped
+    shm_size: 2gb
+
+  jellyseerr:
+    image: fallenbagel/jellyseerr:latest
+    container_name: jellyseerr
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - TZ=America/Chicago
+      - LOG_LEVEL=info
+    volumes:
+      - /mnt/storage/jellyseerr:/app/config
+    ports:
+      - 5055:5055
+    networks:
+      - media-network
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+
+  readarr:
+    image: lscr.io/linuxserver/readarr:1.0.995
+    container_name: readarr
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - PUID=0
+      - PGID=0
+      - TZ=America/Chicago
+    volumes:
+      - /mnt/storage/readarr:/config
+      - /mnt/storage/media/audiobooks:/audiobooks
+      - /mnt/storage/media/downloads:/downloads
+    ports:
+      - 8787:8787
+    networks:
+      - media-network
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - WATCHTOWER_CLEANUP=true
+      - WATCHTOWER_INCLUDE_RESTARTING=true
+      - WATCHTOWER_SCHEDULE=0 0 4 * * *
+      - TZ=America/Chicago
+    networks:
+      - media-network
+
+  homarr:
+    image: ghcr.io/ajnart/homarr:latest
+    container_name: homarr
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - TZ=America/Chicago
+    volumes:
+      - /mnt/storage/homarr/configs:/app/data/configs
+      - /mnt/storage/homarr/icons:/app/public/icons
+      - /mnt/storage/homarr/data:/data
+    ports:
+      - 7575:7575
+    networks:
+      - media-network
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+
+  tdarr:
+    image: ghcr.io/haveagitgat/tdarr:latest
+    container_name: tdarr
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - PUID=0
+      - PGID=0
+      - TZ=America/Chicago
+      - serverIP=0.0.0.0
+      - serverPort=8266
+      - webUIPort=8265
+      - ffmpegVersion=6
+      - internalNode=true
+      - inContainer=true
+      - nodeName=TdarrNode
+    volumes:
+      - /mnt/storage/tdarr/server:/app/server
+      - /mnt/storage/tdarr/configs:/app/configs
+      - /mnt/storage/tdarr/logs:/app/logs
+      - /mnt/storage/media:/media
+      - /mnt/storage/tdarr/temp:/temp
+    ports:
+      - 8265:8265
+      - 8266:8266
+    networks:
+      - media-network
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+
+networks:
+  media-network:
+    driver: bridge

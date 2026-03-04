@@ -1,0 +1,23 @@
+services:
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:latest
+    container_name: open-webui
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - TZ=America/Chicago
+      - OLLAMA_BASE_URL=http://ollama:11434
+    volumes:
+      - /mnt/storage/open-webui:/app/backend/data
+    ports:
+      - 3000:8080
+    networks:
+      - media-network
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+
+networks:
+  media-network:
+    external: true
+    name: jellyfin_media-network
